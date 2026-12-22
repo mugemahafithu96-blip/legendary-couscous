@@ -1,0 +1,25 @@
+module.exports = async (req, res) => {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+  const { GEMINI_API_KEY, ACCESS_CODE, GEMINI_MODEL } = process.env;
+  if (!GEMINI_API_KEY || !ACCESS_CODE) return res.status(500).json({ error: 'Server is not set up: add GEMINI_API_KEY and ACCESS_CODE.' });
+  const { code, prompt, images } = req.body || {};
+  if (code !== ACCESS_CODE) return res.status(401).json({ error: 'Wrong access code.' });
+  if (typeof prompt !== 'string' || prompt.length > 6000 || !Array.isArray(images) || !images.length || images.length > 3)
+    return res.status(400).json({ error: 'Bad request.' });
+  try {
+    const model = GEMINI_MODEL || 'gemini-3.8-flash';
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }, ...images.map(data => ({ inline_data: { mime_type: 'image/jpeg', data } }))] }],
+        generationConfig: { responseMimeType: 'application/json' }
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) return res.status(502).json({ error: j.error?.message || 'Gemini request failed.' });
+    res.status(200).json(JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join('')));
+  } catch (e) {
+    res.status(502).json({ error: 'Gemini did not return a readable answer. Try again.' });
+  }
+};
